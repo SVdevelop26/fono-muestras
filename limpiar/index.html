@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FonoSmart · Limpiar el teléfono</title>
+<style>
+body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#F4F5FB;color:#1C2340}
+main{max-width:560px;margin:0 auto;padding:20px 16px 40px}h1{font-size:1.3rem;margin:6px 0 4px}
+.c{background:#fff;border:1px solid #DDE1EE;border-radius:14px;padding:14px 16px;margin:14px 0}
+.peq{font-size:.9rem;color:#5B6478}button{font:inherit;font-weight:700;border:0;border-radius:12px;padding:14px 18px;width:100%;cursor:pointer}
+.rojo{background:#C62828;color:#fff}.rojo:disabled{background:#E0A9A9}.gris{background:#E7E9F2;color:#1C2340;margin-top:8px}
+input{font:inherit;font-size:1.1rem;padding:10px;border:1px solid #B9BFD3;border-radius:10px;width:100%;box-sizing:border-box;margin:8px 0 10px;text-transform:uppercase}
+.ok{color:#1E8E5A;font-weight:700}.mal{color:#C62828;font-weight:700}li{margin:3px 0}
+</style></head><body><main>
+<h1>Limpiar el teléfono · app de muestras</h1>
+<p class="peq">Borra TODO lo que la app de muestras guardó en este teléfono (niños, grabaciones y marcas), en la app oficial y en la versión sin internet: las dos comparten los mismos datos. No toca nada de lo ya enviado al PC ni a la nube, ni la app misma.</p>
+<div class="c"><b>Guardado en este teléfono</b><ul id="lista"><li class="peq">Revisando…</li></ul></div>
+<div class="c">
+  <p><b>Antes de borrar:</b> confirme que ya envió todo lo que sirve. Lo borrado <b>no se puede recuperar</b>.</p>
+  <p class="peq">Para confirmar, escriba la palabra <b>BORRAR</b>:</p>
+  <input id="conf" autocomplete="off" autocapitalize="characters" placeholder="BORRAR">
+  <button class="rojo" id="b" disabled>Borrar todo lo guardado</button>
+  <p id="msg"></p>
+</div>
+<p class="peq">FonoSmart · chat 2 · 20-dic-2026 · Esta página no envía nada a ningún lado.</p>
+</main><script>
+const BD = "fonoia-muestras";                     // base de la app de muestras (oficial y sin internet)
+const PREFIJO = "fonoia";                         // sus datos en localStorage
+const $ = id => document.getElementById(id);
+function contar(){
+  return new Promise(ok => {
+    let r; try { r = indexedDB.open(BD); } catch(e){ return ok(null); }
+    let nueva = false;
+    r.onupgradeneeded = () => { nueva = true; };      // no existía: no se crea nada útil, se borra después
+    r.onerror = () => ok(null);
+    r.onsuccess = async () => {
+      const db = r.result, nombres = [...db.objectStoreNames], out = [];
+      for (const n of nombres){
+        out.push(await new Promise(k => { try { const q = db.transaction(n).objectStore(n).count(); q.onsuccess = () => k([n, q.result]); q.onerror = () => k([n, "?"]); } catch(e){ k([n, "?"]); } }));
+      }
+      db.close();
+      if (nueva && !nombres.length){ try { indexedDB.deleteDatabase(BD); } catch(e){} }
+      ok(out);
+    };
+  });
+}
+async function pintar(){
+  const c = await contar(); const ls = Object.keys(localStorage).filter(k => k.indexOf(PREFIJO) === 0);
+  const li = [];
+  if (c && c.length) c.forEach(([n, v]) => li.push(`<li>${n}: <b>${v}</b> registros</li>`));
+  else li.push('<li class="ok">No hay datos de la app de muestras ✓</li>');
+  if (ls.length) li.push(`<li>Ajustes y marcas de la app: <b>${ls.length}</b></li>`);
+  $("lista").innerHTML = li.join("");
+  return (c && c.some(([, v]) => v)) || ls.length;
+}
+$("conf").oninput = () => { $("b").disabled = $("conf").value.trim().toUpperCase() !== "BORRAR"; };
+$("b").onclick = async () => {
+  $("b").disabled = true; $("msg").textContent = "Borrando…";
+  for (const k of Object.keys(localStorage)) if (k.indexOf(PREFIJO) === 0) try { localStorage.removeItem(k); } catch(e){}
+  const res = await new Promise(ok => { const r = indexedDB.deleteDatabase(BD);
+    r.onsuccess = () => ok("ok"); r.onerror = () => ok("error"); r.onblocked = () => ok("bloqueado"); });
+  if (res === "bloqueado"){ $("msg").innerHTML = '<span class="mal">La app de muestras está abierta en otra pestaña. Ciérrela (todas las pestañas) y vuelva a tocar Borrar.</span>'; $("conf").value = ""; return; }
+  const queda = await pintar(); $("conf").value = "";
+  $("msg").innerHTML = res === "ok" && !queda ? '<span class="ok">Listo: el teléfono quedó limpio ✓</span>' : '<span class="mal">No se pudo borrar todo. Cierre las pestañas de la app y vuelva a intentar.</span>';
+};
+pintar();
+</script></body></html>
